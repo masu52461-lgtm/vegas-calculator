@@ -3,7 +3,7 @@
 // Change the version whenever any precached file changes.
 const scope = self.registration.scope;
 const prefix = 'vegas-calculator:' + scope + ':';
-const cacheName = prefix + 'v1';
+const cacheName = prefix + 'v2';
 const page = new URL('index.html', scope).href;
 const assets = new Set([
   'index.html', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'
