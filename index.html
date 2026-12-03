@@ -1,3 +1,4 @@
+
 <!doctype html>
 <html lang="ja">
 <head>
@@ -28,6 +29,8 @@ p{color:var(--muted);margin:6px 0 16px}
 .vegas-results dd{margin:0;font-weight:700;font-variant-numeric:tabular-nums}
 .vegas-results .vegas-profit{color:var(--accent);font-size:26px}
 .vegas-results .vegas-target-met{color:var(--accent);font-weight:700}
+.vegas-results .vegas-loss{color:#b42318}
+.note{font-size:13px;color:var(--muted)}
 </style>
 </head>
 <body>
@@ -35,16 +38,37 @@ p{color:var(--muted);margin:6px 0 16px}
 <h1>Vegas買付計算</h1>
 <p>1点あたりの試算です。入力内容は保存されません。</p>
 <div id="vegasForm" class="panel vegas-form">
-<label>ブランド<select id="vegasBrand"><option>COACH</option><option>Tory Burch</option></select></label>
-<label>仕入価格（USD）<input id="vegasPurchase" type="number" autocomplete="off" inputmode="decimal" min="0" step="any"></label>
-<label>米国売上税率（%）<input id="vegasTax" type="number" autocomplete="off" inputmode="decimal" min="0" max="100" step="any" value="8.75"></label>
-<label>為替レート（円/USD）<input id="vegasRate" type="number" autocomplete="off" inputmode="decimal" min="0" step="any"></label>
-<label>BUYMA想定販売価格（円）<input id="vegasSale" type="number" autocomplete="off" inputmode="decimal" min="0" step="any"></label>
-<label>BUYMA手数料率（%）<input id="vegasFee" type="number" autocomplete="off" inputmode="decimal" min="0" step="any" value="6"></label>
-<label>購入者への国内送料（円）<input id="vegasShipping" type="number" autocomplete="off" inputmode="decimal" min="0" step="any"></label>
-<label>その他費用（円）<input id="vegasOther" type="number" autocomplete="off" inputmode="decimal" min="0" step="any"></label>
-<p>費用がかからない場合は0を入力してください。</p>
+<label>ブランド
+<select id="vegasBrand">
+<option>COACH</option>
+<option>Tory Burch</option>
+</select>
+</label>
+<label>仕入価格（USD）
+<input id="vegasPurchase" type="number" autocomplete="off" inputmode="decimal" min="0" step="any" placeholder="必須">
+</label>
+<label>米国売上税率（%）
+<input id="vegasTax" type="number" autocomplete="off" inputmode="decimal" min="0" max="100" step="any" value="8.375">
+</label>
+<label>為替レート（円/USD）
+<input id="vegasRate" type="number" autocomplete="off" inputmode="decimal" min="0" step="any" value="158">
+</label>
+<p class="note">為替158円は仮の初期値です。実際のレートに変更してください。</p>
+<label>BUYMA想定販売価格（円）
+<input id="vegasSale" type="number" autocomplete="off" inputmode="decimal" min="0" step="any" placeholder="利益計算時に入力">
+</label>
+<label>BUYMA手数料率（%）
+<input id="vegasFee" type="number" autocomplete="off" inputmode="decimal" min="0" max="99.99" step="any" value="8">
+</label>
+<label>購入者への国内送料（円）
+<input id="vegasShipping" type="number" autocomplete="off" inputmode="decimal" min="0" step="any" placeholder="空欄は0円">
+</label>
+<label>その他費用（円）
+<input id="vegasOther" type="number" autocomplete="off" inputmode="decimal" min="0" step="any" placeholder="空欄は0円">
+</label>
+<p>仕入価格だけでも原価を計算できます。販売価格を入力すると利益を自動計算します。</p>
 </div>
+
 <section class="panel vegas-results" aria-labelledby="vegasResultsTitle" aria-live="polite" aria-atomic="true">
 <h2 id="vegasResultsTitle">試算結果</h2>
 <dl>
@@ -52,75 +76,157 @@ p{color:var(--muted);margin:6px 0 16px}
 <div><dt>予想利益</dt><dd id="vegasProfit" class="vegas-profit">—</dd></div>
 <div><dt>利益率</dt><dd id="vegasMargin">—</dd></div>
 </dl>
-<p id="vegasTarget"></p><p id="vegasMessage">計算が開始されていません。入力しても結果が変わらない場合は、JavaScriptを実行できるアプリで開いてください。</p>
+<p id="vegasTarget"></p>
+<p id="vegasMessage">仕入価格を入力してください。</p>
 </section>
+
 <p id="offlineStatus" role="status">オフライン利用の準備を確認しています。</p>
+<p class="note">© 夏桜 natsuzakura</p>
 </main>
+
 <script>
 'use strict';
 (function(){
   const el=id=>document.getElementById(id);
   const form=el('vegasForm');
+
   const amount=id=>{
     const input=el(id);
     if(input.validity.badInput)return NaN;
     return input.value===''?null:Number(input.value);
   };
-  const yen=value=>value.toLocaleString('ja-JP',{maximumFractionDigits:2})+' 円';
 
-  // 夏桜の BUYMA 予想利益と同じ式。画面の入力検証後に呼び出す。
-  function calculateBuymaProfit(cost,salePrice,feeRate,shipping,other){
-    if([salePrice,feeRate,shipping,other].includes(null))return null;
-    const fee=salePrice*(feeRate/100);
-    const profit=salePrice-fee-cost-shipping-other;
-    const margin=profit/salePrice*100;
-    if(!Number.isFinite(profit)||!Number.isFinite(margin))return {reason:'計算結果が大きすぎます'};
-    return {profit,margin,meetsTarget:profit>=5000};
-  }
+  const yen=value=>value.toLocaleString('ja-JP',{
+    maximumFractionDigits:2
+  })+' 円';
 
   function render(){
-    const purchase=amount('vegasPurchase'),tax=amount('vegasTax'),rate=amount('vegasRate');
-    const salePrice=amount('vegasSale'),feeRate=amount('vegasFee');
-    const customerShipping=amount('vegasShipping'),otherSellingExpenses=amount('vegasOther');
-    const values=[purchase,tax,rate,salePrice,feeRate,customerShipping,otherSellingExpenses];
+    const purchase=amount('vegasPurchase');
+    const tax=amount('vegasTax')??8.375;
+    const rate=amount('vegasRate')??158;
+    const salePrice=amount('vegasSale');
+    const feeRate=amount('vegasFee')??8;
+    const shippingInput=amount('vegasShipping');
+    const otherInput=amount('vegasOther');
+    const shipping=shippingInput??0;
+    const other=otherInput??0;
+
+    const values=[
+      purchase,tax,rate,salePrice,
+      feeRate,shipping,other
+    ];
+
     const errors=[];
-    if(values.some(value=>value!==null&&(!Number.isFinite(value)||value<0)))errors.push('金額と料率には0以上の数値を入力してください。');
-    if(tax>100||feeRate>=100)errors.push('売上税率は100%以下、BUYMA手数料率は100%未満で入力してください。');
-    if(rate===0||salePrice===0)errors.push('為替レートと想定販売価格は0より大きい数値を入力してください。');
 
-    let cost=null,result=null;
-    if([purchase,tax,rate].every(value=>value!==null&&Number.isFinite(value))
-      &&purchase>=0&&tax>=0&&tax<=100&&rate>0){
-      // 税込ドル額をセント単位に丸めてから円換算する。
+    if(values.some(v=>v!==null&&
+      (!Number.isFinite(v)||v<0))){
+      errors.push('金額と料率には0以上の数値を入力してください。');
+    }
+
+    if(tax>100||feeRate>=100){
+      errors.push('売上税率は100%以下、BUYMA手数料率は100%未満で入力してください。');
+    }
+
+    if(rate===0||salePrice===0){
+      errors.push('為替レートと販売価格は0より大きい数値を入力してください。');
+    }
+
+    let cost=null;
+    let profit=null;
+    let margin=null;
+    let message='';
+
+    if(!errors.length&&purchase!==null){
       const cents=purchase*(100+tax);
-      const converted=Math.round(cents+Number.EPSILON*Math.abs(cents))/100*rate;
-      if(Number.isFinite(converted))cost=converted;
-      else errors.push('計算結果が大きすぎます。');
-    }
-    if(cost!==null&&!errors.length){
-      result=calculateBuymaProfit(cost,salePrice,feeRate,customerShipping,otherSellingExpenses);
+      cost=Math.round(cents+
+        Number.EPSILON*Math.abs(cents))/100*rate;
+
+      if(!Number.isFinite(cost)){
+        cost=null;
+        errors.push('計算結果が大きすぎます。');
+      }
     }
 
-    el('vegasCost').textContent=cost===null?'—':yen(cost);
-    const calculated=result&&!result.reason;
-    const displayedProfit=calculated?yen(result.profit):'—';
-    el('vegasProfit').textContent=calculated&&!result.meetsTarget&&displayedProfit===yen(5000)
-      ? '5,000 円未満':displayedProfit;
-    el('vegasMargin').textContent=calculated
-      ? result.margin.toLocaleString('ja-JP',{maximumFractionDigits:2})+'%':'—';
+    if(!errors.length&&cost!==null&&salePrice!==null){
+      const fee=salePrice*feeRate/100;
+      profit=salePrice-fee-cost-shipping-other;
+      margin=profit/salePrice*100;
+
+      if(!Number.isFinite(profit)||!Number.isFinite(margin)){
+        profit=null;
+        margin=null;
+        errors.push('計算結果が大きすぎます。');
+      }
+    }
+
+    el('vegasCost').textContent=
+      cost===null?'—':yen(cost);
+
+    el('vegasProfit').textContent=
+      profit===null?'—':
+      profit<5000&&yen(profit)===yen(5000)
+      ?'5,000 円未満':yen(profit);
+
+    el('vegasMargin').textContent=
+      margin===null?'—':
+      margin.toLocaleString('ja-JP',{
+        maximumFractionDigits:2
+      })+'%';
+
+    el('vegasProfit').classList.toggle(
+      'vegas-loss',profit!==null&&profit<0
+    );
+
     const target=el('vegasTarget');
-    target.textContent=calculated
-      ? (result.meetsTarget?'目安達成 · 予想利益5,000円以上':'目安 · 予想利益5,000円未満')
-      : '目安 · 予想利益5,000円以上';
-    target.classList.toggle('vegas-target-met',Boolean(calculated&&result.meetsTarget));
-    el('vegasMessage').textContent=errors.join(' ')||
-      (calculated?'':result?.reason==='計算結果が大きすぎます'?'計算結果が大きすぎます。':'金額と料率を入力すると結果を表示します。');
+    target.textContent=profit===null
+      ?'目安 · 予想利益5,000円以上'
+      :profit>=5000
+      ?'目安達成 · 予想利益5,000円以上'
+      :'目安 · 予想利益5,000円未満';
+
+    target.classList.toggle(
+      'vegas-target-met',
+      profit!==null&&profit>=5000
+    );
+
+    if(errors.length){
+      message=errors.join(' ');
+    }else if(purchase===null){
+      message='仕入価格を入力してください。';
+    }else if(salePrice===null){
+      message='仕入原価を計算しました。販売価格を入力すると利益も表示します。';
+    }else if(shippingInput===null||otherInput===null){
+      message='経費未入力・概算利益です。空欄の経費は0円として計算しています。';
+    }else{
+      message='入力された経費を含めた予想利益です。';
+    }
+
+    if(!errors.length&&purchase!==null){
+      const defaults=[];
+      if(amount('vegasTax')===null)defaults.push('税率8.375%');
+      if(amount('vegasRate')===null)defaults.push('為替158円');
+      if(amount('vegasFee')===null&&salePrice!==null)defaults.push('手数料8%');
+      if(defaults.length){
+        message+=' 空欄の初期値：'+defaults.join('、')+'。';
+      }
+    }
+
+    el('vegasMessage').textContent=message;
   }
 
   form.addEventListener('input',render);
+
+  form.addEventListener('wheel',event=>{
+    if(event.target.type==='number'&&
+       document.activeElement===event.target){
+      event.target.blur();
+    }
+  },{passive:true});
+
   render();
 })();
 </script>
+
 <script>
 (async function(){
   const status=document.getElementById('offlineStatus');
@@ -129,13 +235,18 @@ p{color:var(--muted);margin:6px 0 16px}
     return;
   }
   try{
-    await navigator.serviceWorker.register('./service-worker.js',{updateViaCache:'none'});
+    await navigator.serviceWorker.register(
+      './service-worker.js',
+      {updateViaCache:'none'}
+    );
     function showReady(){
       if(navigator.serviceWorker.controller){
         status.textContent='オフライン利用の準備ができました。';
       }
     }
-    navigator.serviceWorker.addEventListener('controllerchange',showReady);
+    navigator.serviceWorker.addEventListener(
+      'controllerchange',showReady
+    );
     showReady();
   }catch{
     status.textContent='オフライン利用の準備ができませんでした。オンラインで開き直してください。';
